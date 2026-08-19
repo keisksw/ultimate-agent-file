@@ -1,0 +1,47 @@
+name: Fetch NR-350-OL manual
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  fetch-manual:
+    if: github.head_ref == 'fetch-nr350-manual'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and verify official manual
+        shell: bash
+        run: |
+          set -euo pipefail
+          out='NR-350-OL_2113400069343_manual.pdf'
+          primary='https://www.nitori-net.jp/ecstatic/image/pdf/2113400069343.pdf'
+          archive='https://web.archive.org/web/20260819030435id_/https://www.nitori-net.jp/ecstatic/image/pdf/2113400069343.pdf'
+          ua='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36'
+
+          if ! curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 120 -A "$ua" -o "$out" "$primary"; then
+            echo 'Primary failed; trying the archived byte-preserving capture.'
+            curl --fail --location --retry 5 --retry-all-errors --connect-timeout 20 --max-time 120 -A "$ua" -o "$out" "$archive"
+          fi
+
+          test -s "$out"
+          bytes=$(wc -c < "$out")
+          echo "bytes=$bytes"
+          test "$bytes" -gt 100000
+          head -c 5 "$out" | grep -q '%PDF-'
+          tail -c 8192 "$out" | grep -a -q '%%EOF'
+          file "$out" | tee FILE_INFO.txt
+          sha256sum "$out" | tee SHA256SUMS.txt
+
+      - name: Upload exact PDF artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NR-350-OL-manual
+          path: |
+            NR-350-OL_2113400069343_manual.pdf
+            SHA256SUMS.txt
+            FILE_INFO.txt
+          if-no-files-found: error
+          retention-days: 1
